@@ -183,6 +183,17 @@ async def _test_claude(brain: Brain) -> bool:
     return "SELLBIRD_READY" in response
 
 
+def _saved_api_billing() -> bool:
+    """``brain.api_billing`` as already configured. The wizard doesn't ask
+    about it, so running it again must not switch it off."""
+    from sellbird.config import ConfigError, load_brain_config
+
+    try:
+        return load_brain_config().api_billing
+    except ConfigError:
+        return False
+
+
 def _ask_brain_config() -> BrainConfig:
     """Ask which subscription Sellbird thinks with. Claude is the default."""
     _print_sellbird("I think with an AI subscription you already pay for:")
@@ -296,6 +307,8 @@ class SetupWizard:
     async def _check_prerequisites(self):
         """Pick the brain provider and verify its CLI is installed and working."""
         self.brain_config = _ask_brain_config()
+        if self.brain_config.provider == "claude":
+            self.brain_config.api_billing = _saved_api_billing()
         if self.brain_config.provider == "codex":
             await self._check_codex()
         else:

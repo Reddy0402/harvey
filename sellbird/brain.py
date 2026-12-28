@@ -339,7 +339,8 @@ class Brain:
                         # A fresh empty directory: never the checkout (whose
                         # CLAUDE.md is the setup wizard) or its ancestors.
                         cwd=cwd,
-                        env=claude_runtime.runtime_env(cwd),
+                        env=claude_runtime.runtime_env(
+                            cwd, api_billing=self.config.api_billing),
                         # A pipe, never the inherited terminal.
                         stdin=asyncio.subprocess.PIPE,
                         stdout=asyncio.subprocess.PIPE,

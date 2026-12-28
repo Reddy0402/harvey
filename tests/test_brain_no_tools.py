@@ -17,10 +17,13 @@ import pytest
 import pytest_asyncio
 
 import sellbird.brain as brain_mod
+import sellbird.setup as setup_mod
 from sellbird import claude_runtime
 from sellbird.brain import Brain
+from sellbird.config import BrainConfig
 from sellbird.paths import PROJECT_ROOT
 from sellbird.state import StateManager
+from sellbird.trainer import brain_section
 
 # The real probe, before conftest swaps in a stand-in for each test.
 _REAL_PROBE_HELP = claude_runtime._probe_help
@@ -301,3 +304,69 @@ def test_capability_check_is_cached_per_executable(monkeypatch, tmp_path):
     exe.write_text("v2 is longer")  # an update: checked again
     claude_runtime.check_cli()
     assert len(probes) == 2
+
+
+# -- API credentials: a key in the shell must not move calls off the plan -----
+
+_KEYS = {"ANTHROPIC_API_KEY": "placeholder-key",
+         "ANTHROPIC_AUTH_TOKEN": "placeholder-token"}
+
+
+async def _env_of_a_call(state, monkeypatch, brain_config=None, **extra):
+    monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
+    for key, value in {**_KEYS, **extra}.items():
+        monkeypatch.setenv(key, value)
+    captured = _capture(monkeypatch)
+    await Brain(state, brain_config).think("hi")
+    return captured["kwargs"]["env"]
+
+
+@pytest.mark.parametrize("base_url", [
+    "", "https://api.anthropic.com", "https://API.Anthropic.com./v1",
+    "api.anthropic.com",
+])
+@pytest.mark.asyncio
+async def test_claude_env_drops_api_credentials_by_default(state, monkeypatch, base_url):
+    env = await _env_of_a_call(state, monkeypatch, ANTHROPIC_BASE_URL=base_url,
+                               CLAUDE_CODE_OAUTH_TOKEN="fake-token-for-test",
+                               CLAUDE_CODE_USE_VERTEX="1")
+    assert not set(_KEYS) & set(env)
+    assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "fake-token-for-test"
+    assert env["CLAUDE_CODE_USE_VERTEX"] == "1"
+
+
+@pytest.mark.asyncio
+async def test_claude_env_keeps_api_credentials_when_api_billing_is_chosen(
+        state, monkeypatch):
+    env = await _env_of_a_call(state, monkeypatch, BrainConfig(api_billing=True))
+    assert {key: env[key] for key in _KEYS} == _KEYS
+
+
+@pytest.mark.asyncio
+async def test_claude_env_keeps_api_credentials_for_a_gateway(state, monkeypatch):
+    env = await _env_of_a_call(state, monkeypatch,
+                               ANTHROPIC_BASE_URL="https://gateway.example.com")
+    assert {key: env[key] for key in _KEYS} == _KEYS
+
+
+@pytest.mark.parametrize("api_billing, env, expected", [
+    (False, _KEYS, "not passed to Claude"),
+    (True, _KEYS, "api_billing is true"),
+    (False, {**_KEYS, "ANTHROPIC_BASE_URL": "https://gateway.example.com"}, "gateway"),
+])
+def test_api_key_notice_names_the_variables_never_their_values(api_billing, env, expected):
+    notice = claude_runtime.api_key_notice(api_billing, env)
+    assert expected in notice and "ANTHROPIC_API_KEY" in notice
+    assert not any(value in notice for value in _KEYS.values())
+
+
+def test_api_key_notice_is_empty_without_a_key():
+    assert claude_runtime.api_key_notice(False, {"PATH": "/bin"}) == ""
+
+
+def test_retraining_and_setup_keep_api_billing(monkeypatch):
+    assert brain_section(BrainConfig(api_billing=True))["api_billing"] is True
+    assert "api_billing" not in brain_section(BrainConfig())
+    monkeypatch.setattr("sellbird.config.load_brain_config",
+                        lambda: BrainConfig(api_billing=True))
+    assert setup_mod._saved_api_billing() is True
