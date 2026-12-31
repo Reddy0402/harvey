@@ -323,7 +323,7 @@ async def _env_of_a_call(state, monkeypatch, brain_config=None, **extra):
 
 @pytest.mark.parametrize("base_url", [
     "", "https://api.anthropic.com", "https://API.Anthropic.com./v1",
-    "api.anthropic.com",
+    "api.anthropic.com", "https://", "/v1", "https:///v1",
 ])
 @pytest.mark.asyncio
 async def test_claude_env_drops_api_credentials_by_default(state, monkeypatch, base_url):
@@ -370,3 +370,49 @@ def test_retraining_and_setup_keep_api_billing(monkeypatch):
     monkeypatch.setattr("sellbird.config.load_brain_config",
                         lambda: BrainConfig(api_billing=True))
     assert setup_mod._saved_api_billing() is True
+
+
+@pytest.mark.parametrize("blank", [None, ""])
+def test_a_blank_api_billing_is_off(blank):
+    assert BrainConfig(api_billing=blank).api_billing is False
+
+
+@pytest.mark.asyncio
+async def test_setup_says_the_key_was_ignored_when_the_claude_test_fails(
+        monkeypatch, tmp_path, capsys):
+    async def failed(brain):
+        return False
+
+    for key, value in _KEYS.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
+    monkeypatch.setattr(setup_mod, "_check_claude_cli", lambda: True)
+    monkeypatch.setattr(setup_mod, "_test_claude", failed)
+    monkeypatch.setattr(setup_mod, "_ask_yes_no", lambda *a, **k: False)
+    monkeypatch.setattr(setup_mod, "StateManager",
+                        lambda: StateManager(str(tmp_path / "s.db")))
+    wizard = setup_mod.SetupWizard()
+    wizard.brain_config = BrainConfig()
+    with pytest.raises(SystemExit):
+        await wizard._check_claude()
+    out = " ".join(capsys.readouterr().out.split())
+    assert "not passed to Claude" in out
+    assert not any(value in out for value in _KEYS.values())
+
+
+def test_status_check_is_not_failed_by_an_unrelated_port_typo(
+        monkeypatch, tmp_path, capsys):
+    from sellbird import cli
+
+    async def ready(brain):
+        return None
+
+    monkeypatch.setenv("SELLBIRD_HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("SMTP_PORT", "not-a-number")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "placeholder-key")
+    monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
+    monkeypatch.setattr("sellbird.brain.Brain.preflight", ready)
+    monkeypatch.setattr("sys.argv", ["sellbird", "status", "--check"])
+    cli.main()
+    assert "not passed to Claude" in " ".join(capsys.readouterr().out.split())

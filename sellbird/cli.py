@@ -324,8 +324,8 @@ def cmd_status(args):
                           "(login not checked: Claude is checked by its first call)")
                 if brain.provider == "claude":
                     from sellbird.claude_runtime import api_key_notice
-                    from sellbird.config import load_env
-                    load_env()  # a key in .env reaches Claude calls too
+                    from dotenv import load_dotenv
+                    load_dotenv()  # a key in .env reaches Claude calls too
                     notice = api_key_notice(brain_config.api_billing)
                     if notice:
                         print(textwrap.fill(notice, width=72,

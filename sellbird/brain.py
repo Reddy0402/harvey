@@ -390,6 +390,9 @@ class Brain:
                             "Non-retryable Claude error (auth). "
                             "Run 'claude login' and restart Sellbird."
                         )
+                        notice = claude_runtime.api_key_notice(self.config.api_billing)
+                        if notice:
+                            logger.error(notice)
                         return ""
                     continue  # retry transient failures
 

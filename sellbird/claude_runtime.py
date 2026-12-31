@@ -163,7 +163,7 @@ def _uses_gateway(env) -> bool:
         host = urlsplit(url if "//" in url else f"//{url}").hostname or ""
     except ValueError:
         return False
-    return host.rstrip(".") != "api.anthropic.com"
+    return bool(host) and host.rstrip(".") != "api.anthropic.com"
 
 
 def api_key_notice(api_billing: bool = False, env: dict | None = None) -> str:

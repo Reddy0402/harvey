@@ -328,6 +328,7 @@ class SetupWizard:
             raise SystemExit(1)
 
         # Test headless mode
+        from sellbird.claude_runtime import api_key_notice
         print("  Testing Claude headless mode...", end=" ", flush=True)
         state = StateManager()
         await state.init_db()
@@ -338,6 +339,9 @@ class SetupWizard:
             print("✗ Failed")
             _print_sellbird("Claude CLI is installed but headless mode isn't working.")
             _print_sellbird("Make sure you're logged in: run 'claude login'")
+            notice = api_key_notice(self.brain_config.api_billing)
+            if notice:
+                _print_sellbird(notice)
             print("\n         Also verify your Max subscription is active.")
             if not _ask_yes_no("Continue anyway?", default=False):
                 raise SystemExit(1)

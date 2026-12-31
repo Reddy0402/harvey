@@ -720,6 +720,11 @@ class BrainConfig(BaseModel):
     # which then bills per token instead of using the plan.
     api_billing: bool = False
 
+    @field_validator("api_billing", mode="before")
+    @classmethod
+    def _blank_api_billing(cls, v):
+        return False if v is None or v == "" else v
+
     @field_validator("provider", mode="before")
     @classmethod
     def _valid_provider(cls, v) -> str:
